@@ -100,10 +100,10 @@ h1{letter-spacing:.04em}
     <button id="keluar">Keluar</button> <button id="muatulang">Muat ulang</button>
     <form id="tambah">
       <strong class="awalan">BUYER</strong>
-      <input id="baru" aria-label="Nomor buyer" placeholder="Nomor" inputmode="numeric" pattern="[0-9]+" title="Isi angka saja" required>
+      <input id="baru" aria-label="Nomor buyer" placeholder="Nomor?" inputmode="numeric" pattern="[0-9]+" title="Isi angka saja" required>
       <button>Tambah order</button>
     </form>
-    <div class="kotak-cari"><strong>BUYER</strong><input id="cari" type="search" aria-label="Cari order" placeholder="Cari nomor, game, joki" hidden></div>
+    <div class="kotak-cari"><strong>BUYER</strong><input id="cari" type="search" aria-label="Cari order" placeholder="Nomor?" inputmode="numeric" hidden></div>
     <p id="jumlah" role="status"></p>
     <div id="daftar"></div>
   </section>
@@ -490,7 +490,9 @@ $("hapus-ya").onclick = async () => {
   pesan(kode + " dihapus");
 };
 
-$("cari").oninput = saring;
+const hanyaAngka = (el) => { el.value = el.value.replace(/[^0-9]/g, ""); };
+$("baru").oninput = () => hanyaAngka($("baru"));
+$("cari").oninput = () => { hanyaAngka($("cari")); saring(); };
 $("keluar").onclick = keluar;
 $("muatulang").onclick = tampil;
 if (!db) pesan("Contoh kode: BUYER2");
