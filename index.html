@@ -120,6 +120,14 @@ h1{letter-spacing:.04em}
   <p id="salah" role="status"></p>
 </dialog>
 
+<dialog id="tumpuk">
+  <form method="dialog">
+    <p id="tumpuk-teks"></p>
+    <button value="tidak" autofocus>Batal</button>
+    <button value="ya">Ya, tambah</button>
+  </form>
+</dialog>
+
 <dialog id="hapus-order">
   <p><strong>Yakin mau hapus catatan ini?</strong></p>
   <p id="hapus-kode"></p>
@@ -147,22 +155,25 @@ const DEMO_PASSWORD = "Dopamin02"; // hanya mode contoh. Password Supabase HARUS
 drop function if exists public.cek_order(text);
 drop table if exists public.orders;
 create table public.orders (
-  kode text primary key,
+  id bigint generated always as identity primary key,
+  kode text not null,
+  urutan int not null default 1,
   jenis_joki text default '',
   sedang_dijoki boolean default false,
   misi jsonb default '[]'::jsonb,
   pengerja text default '',
   game text default '',
-  catatan text default '' check (char_length(catatan) <= 100)
+  catatan text default '' check (char_length(catatan) <= 100),
+  unique (kode, urutan)
 );
 alter table public.orders enable row level security;
 grant select, insert, update, delete on public.orders to authenticated;
 create policy "hanya owner" on public.orders for all to authenticated
   using (auth.uid() = 'UID_OWNER') with check (auth.uid() = 'UID_OWNER');
 create function public.cek_order(p_kode text)
-returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text, game text, catatan text)
+returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text, game text, catatan text, id bigint, urutan int)
 language sql security definer set search_path = public as $$
-  select kode, jenis_joki, sedang_dijoki, misi, pengerja, game, catatan from orders where orders.kode = upper(p_kode);
+  select kode, jenis_joki, sedang_dijoki, misi, pengerja, game, catatan, id, urutan from orders where orders.kode = upper(p_kode) order by urutan desc;
 $$;
 grant execute on function public.cek_order(text) to anon;
 */
@@ -171,8 +182,8 @@ const db = (SUPABASE_URL && SUPABASE_KEY && typeof supabase !== "undefined")
   ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 const sesiBersih = db ? db.auth.signOut().catch(console.error) : Promise.resolve();
 const $ = (id) => document.getElementById(id);
-const contoh = [{ kode: "BUYER2", game: "The Spike", jenis_joki: "Up Rank", sedang_dijoki: true,
-  misi: [{ teks: "Login akun", selesai: true }, { teks: "Push rank", selesai: false }] }];
+const contoh = [{ id: 1, urutan: 1, kode: "BUYER2", game: "The Spike", jenis_joki: "Up Rank", sedang_dijoki: true,
+  misi: [{ teks: "Login akun", selesai: true }, { teks: "Push rank", selesai: false }] }].map(normalisasi);
 let peran = null, kodeBuyer = "", antrean = Promise.resolve();
 
 const pesan = (teks) => { $("pesan").textContent = teks; };
@@ -185,6 +196,8 @@ function buat(tag, props = {}, ...anak) {
 
 function normalisasi(o) {
   return {
+    ...(o.id != null && { id: o.id }),
+    urutan: Number(o.urutan) || 1,
     kode: String(o.kode),
     jenis_joki: String(o.jenis_joki ?? ""),
     pengerja: String(o.pengerja ?? ""),
@@ -197,10 +210,10 @@ function normalisasi(o) {
 
 async function ambil() {
   if (!db) return (peran === "owner" ? [...contoh] : contoh.filter((o) => o.kode === kodeBuyer))
-    .sort((a, b) => a.kode.localeCompare(b.kode));
+    .sort((a, b) => a.kode.localeCompare(b.kode) || (b.urutan || 1) - (a.urutan || 1));
   await antrean;
   const { data, error } = peran === "owner"
-    ? await db.from("orders").select("*").order("kode")
+    ? await db.from("orders").select("*").order("kode").order("urutan", { ascending: false })
     : await db.rpc("cek_order", { p_kode: kodeBuyer });
   if (error) throw error;
   return (Array.isArray(data) ? data : data ? [data] : []).map(normalisasi);
@@ -211,13 +224,13 @@ async function simpan(o, ubah, gambarUlang = false) {
   const snapshot = peran;
   Object.assign(o, ubah);
   if (gambarUlang) {
-    const lama = $("daftar").querySelector(`[data-kode="${CSS.escape(o.kode)}"]`);
+    const lama = $("daftar").querySelector(`[data-id="${CSS.escape(String(o.id))}"]`);
     if (lama) { lama.replaceWith(kartu(o)); saring(); } else tampil();
   }
   if (db) {
     const kirim = structuredClone(ubah);
     // antrean menjaga urutan simpan
-    const tugas = antrean.then(() => db.from("orders").update(kirim).eq("kode", o.kode).select("kode"));
+    const tugas = antrean.then(() => db.from("orders").update(kirim).eq("id", o.id).select("id"));
     antrean = tugas.catch(() => {});
     try {
       const { data, error } = await tugas;
@@ -238,10 +251,11 @@ function isiProgres(el, o) {
   el.querySelector(".angka").textContent = !total ? "Belum ada misi" : beres === total ? "Semua misi beres 🏆" : beres + " dari " + total + " misi beres";
 }
 
-function kartu(o) {
+function kartu(o, urut = 0, semua = [o]) {
   const owner = peran === "owner";
-  const el = buat("div", { className: "kartu" }, buat("h3", { textContent: o.kode }));
+  const el = buat("div", { className: "kartu" }, buat("h3", { textContent: o.kode + (o.urutan > 1 ? " · Order ke-" + o.urutan : "") }));
   el.dataset.kode = o.kode;
+  el.dataset.id = o.id;
   el.dataset.aktif = o.sedang_dijoki;
   el.append(buat("progress", { max: 1, ariaLabel: "Progres" }), buat("p", { className: "angka" }));
   isiProgres(el, o);
@@ -249,8 +263,8 @@ function kartu(o) {
   if (owner) {
     const x = buat("button", { type: "button", className: "x", textContent: "×", ariaLabel: "Hapus order " + o.kode });
     x.onclick = () => {
-      target = o.kode;
-      $("hapus-kode").textContent = "Kode " + o.kode + " akan hilang permanen.";
+      target = o;
+      $("hapus-kode").textContent = o.kode + " order ke-" + o.urutan + " akan hilang permanen.";
       $("hapus-order").showModal();
     };
     el.append(x);
@@ -291,6 +305,7 @@ function kartu(o) {
   } else {
     const judulJoki = [o.game, o.jenis_joki].filter(Boolean).join(" · ");
     if (judulJoki) el.append(buat("p", {}, buat("strong", { textContent: judulJoki })));
+    if (o.sedang_dijoki || (urut === 0 && !semua.some((x) => x.sedang_dijoki))) {
     el.append(buat("p", {
       className: o.sedang_dijoki ? "dijoki" : "bebas",
       textContent: o.sedang_dijoki ? "Sedang dijoki" + (o.pengerja ? " oleh " + o.pengerja : "") + ", jangan login dulu" : "Tidak sedang dijoki",
@@ -304,6 +319,7 @@ function kartu(o) {
         className: "wa", textContent: "Silakan klik di sini", target: "_blank", rel: "noopener",
         href: "https://wa.me/" + WA_NOMOR + "?text=" + encodeURIComponent(chat),
       })));
+    }
     }
   }
 
@@ -455,22 +471,39 @@ function keluarSesiBatal() {
   if (db) db.auth.signOut().catch(console.error);
 }
 
+function tanyaTumpuk(kode) {
+  const d = $("tumpuk");
+  $("tumpuk-teks").textContent = kode + " udah ada. Tambah order baru buat dia?";
+  d.returnValue = "";
+  d.showModal();
+  return new Promise((selesai) => d.addEventListener("close", () => selesai(d.returnValue === "ya"), { once: true }));
+}
+
 $("tambah").onsubmit = async (e) => {
   e.preventDefault();
   const form = e.target, snapshot = peran;
   const order = normalisasi({ kode: "BUYER" + $("baru").value.trim() });
-  if (db) {
-    try {
+  try {
+    let lama = contoh.filter((o) => o.kode === order.kode);
+    if (db) {
+      const { data, error } = await db.from("orders").select("urutan").eq("kode", order.kode);
+      if (error) throw error;
+      lama = data;
+    }
+    if (lama.length) {
+      if (!(await tanyaTumpuk(order.kode)) || peran !== snapshot) return;
+      order.urutan = Math.max(...lama.map((o) => o.urutan)) + 1;
+    }
+    if (db) {
       const { error } = await db.from("orders").insert(order);
       if (error) throw error;
-    } catch (err) {
-      console.error(err);
-      if (peran === snapshot) pesan(err.code === "23505" ? "Kode sudah ada." : "Gagal menambah.");
-      return;
+    } else {
+      contoh.push({ ...order, id: Date.now() });
     }
-  } else {
-    if (contoh.some((o) => o.kode === order.kode)) return pesan("Kode sudah ada.");
-    contoh.push(order);
+  } catch (err) {
+    console.error(err);
+    if (peran === snapshot) pesan("Gagal menambah. Coba lagi.");
+    return;
   }
   if (peran !== snapshot) return;
   form.reset();
@@ -479,16 +512,16 @@ $("tambah").onsubmit = async (e) => {
   pesan("Order " + order.kode + " ditambahkan");
 };
 
-let target = "";
+let target = null;
 $("hapus-batal").onclick = () => $("hapus-order").close();
 $("hapus-ya").onclick = async () => {
-  const kode = target, snapshot = peran;
+  const { id, kode } = target, snapshot = peran;
   $("hapus-order").close();
   if (snapshot !== "owner") return;
   if (db) {
     try {
       await antrean;
-      const { data, error } = await db.from("orders").delete().eq("kode", kode).select("kode");
+      const { data, error } = await db.from("orders").delete().eq("id", id).select("id");
       if (error || !data.length) throw error ?? new Error("Tidak ada baris terhapus");
     } catch (err) {
       console.error(err);
@@ -496,7 +529,7 @@ $("hapus-ya").onclick = async () => {
       return;
     }
   } else {
-    const i = contoh.findIndex((o) => o.kode === kode);
+    const i = contoh.findIndex((o) => o.id === id);
     if (i >= 0) contoh.splice(i, 1);
   }
   if (peran !== snapshot) return;
