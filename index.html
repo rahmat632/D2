@@ -81,6 +81,8 @@ h1{letter-spacing:.04em}
 .kotak-cari{display:flex;gap:8px;align-items:center;position:sticky;top:8px;z-index:2;background:var(--card);border-radius:8px;padding-left:10px}
 .kotak-cari #cari{position:static;flex:1}
 .kotak-cari:has(#cari[hidden]){display:none}
+.kartu textarea{width:100%;margin-top:8px;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);resize:vertical}
+.titipan{border-left:4px solid var(--emas);padding:6px 12px;margin-top:12px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -150,16 +152,17 @@ create table public.orders (
   sedang_dijoki boolean default false,
   misi jsonb default '[]'::jsonb,
   pengerja text default '',
-  game text default ''
+  game text default '',
+  catatan text default '' check (char_length(catatan) <= 100)
 );
 alter table public.orders enable row level security;
 grant select, insert, update, delete on public.orders to authenticated;
 create policy "hanya owner" on public.orders for all to authenticated
   using (auth.uid() = 'UID_OWNER') with check (auth.uid() = 'UID_OWNER');
 create function public.cek_order(p_kode text)
-returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text, game text)
+returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text, game text, catatan text)
 language sql security definer set search_path = public as $$
-  select kode, jenis_joki, sedang_dijoki, misi, pengerja, game from orders where orders.kode = upper(p_kode);
+  select kode, jenis_joki, sedang_dijoki, misi, pengerja, game, catatan from orders where orders.kode = upper(p_kode);
 $$;
 grant execute on function public.cek_order(text) to anon;
 */
@@ -186,6 +189,7 @@ function normalisasi(o) {
     jenis_joki: String(o.jenis_joki ?? ""),
     pengerja: String(o.pengerja ?? ""),
     game: String(o.game ?? ""),
+    catatan: String(o.catatan ?? ""),
     sedang_dijoki: Boolean(o.sedang_dijoki),
     misi: (Array.isArray(o.misi) ? o.misi : []).map((m) => ({ teks: String(m?.teks ?? ""), selesai: Boolean(m?.selesai) })),
   };
@@ -334,6 +338,16 @@ function kartu(o) {
       if (teks) simpan(o, { misi: [...o.misi, { teks, selesai: false }] }, true);
     };
     el.append(form);
+    const catatan = buat("textarea", { value: o.catatan, maxLength: 100, rows: 3, placeholder: "Catatan untuk buyer (maks. 100 huruf)", ariaLabel: "Catatan untuk buyer" });
+    const hitung = buat("small", { textContent: o.catatan.length + "/100" });
+    catatan.oninput = () => { hitung.textContent = catatan.value.length + "/100"; };
+    catatan.onchange = () => simpan(o, { catatan: catatan.value.trim() });
+    el.append(catatan, hitung);
+  }
+  if (!owner && o.catatan) {
+    el.append(buat("div", { className: "titipan" },
+      buat("strong", { textContent: (o.pengerja || "Mimin") + " nitip pesan:" }),
+      buat("div", { textContent: o.catatan })));
   }
   return el;
 }
