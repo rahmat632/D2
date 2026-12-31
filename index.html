@@ -63,6 +63,20 @@ h1{font-size:1.2rem}
 main:has(#dalam:not([hidden])) #logo-kecil{display:block}
 main:has(#dalam:not([hidden])) #logo-besar,main:has(#dalam:not([hidden])) .sub{display:none}
 main:has(#dalam:not([hidden])) h1{text-align:left;margin-top:4px}
+/* latar kinclong, efek kalem */
+body{background:#02040a;position:relative;isolation:isolate}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(ellipse 90% 45% at 50% 0%,rgba(20,100,230,.38),transparent 70%),
+  radial-gradient(ellipse 80% 40% at 100% 100%,rgba(0,170,255,.18),transparent 70%),
+  repeating-linear-gradient(135deg,rgba(201,211,227,.035) 0 1px,transparent 1px 22px),
+  linear-gradient(180deg,#050b1a,#02040a 60%,#000)}
+#logo-besar,#logo-kecil{mix-blend-mode:screen}
+.kartu,#buyer,dialog{background:linear-gradient(160deg,rgba(22,38,74,.92),rgba(8,14,30,.94));border-color:rgba(160,185,230,.22);box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08)}
+.kartu{border-top:4px solid var(--green)}
+.kartu[data-aktif="true"]{border-top-color:var(--red)}
+#buyer{border-top:4px solid var(--emas)}
+button:not(.x,#owner-trigger,#hapus-ya){background:linear-gradient(180deg,#1f7cf0,#0a4fc0);box-shadow:0 4px 14px rgba(20,110,240,.3)}
+h1{letter-spacing:.04em}
 </style>
 </head>
 <body>
@@ -74,7 +88,7 @@ main:has(#dalam:not([hidden])) h1{text-align:left;margin-top:4px}
   <p id="pesan" role="status"></p>
   <section id="masuk">
     <form id="buyer">
-      <input id="kode" aria-label="Kode order" placeholder="Kode order dari admin" required>
+      <input id="kode" aria-label="Kode order" placeholder="BUYER KE-?" required>
       <button>Lihat progres</button>
     </form>
   </section>
@@ -113,6 +127,7 @@ const SUPABASE_URL = "https://rerjzhuncudujcjpynkm.supabase.co";
 const SUPABASE_KEY = "sb_publishable_JZf8nY3ewRaxd3hs08Mdug_fKDmy6tl"; // publishable key SAJA
 const OWNER_EMAIL = "rahmatsaputra4800@gmail.com";
 const WA_NOMOR = "6282319214872"; // format 62, tanpa 0 di depan
+const PENGERJA = ["Mimin", "Worker 1", "Worker 2", "Worker 3", "Worker 4", "Worker 5"];
 const DEMO_PASSWORD = "Dopamin02"; // hanya mode contoh. Password Supabase HARUS beda
 
 /* === SQL SUPABASE (jalankan di SQL Editor, ganti UID_OWNER) ===
@@ -123,16 +138,17 @@ create table public.orders (
   kode text primary key,
   jenis_joki text default '',
   sedang_dijoki boolean default false,
-  misi jsonb default '[]'::jsonb
+  misi jsonb default '[]'::jsonb,
+  pengerja text default ''
 );
 alter table public.orders enable row level security;
 grant select, insert, update, delete on public.orders to authenticated;
 create policy "hanya owner" on public.orders for all to authenticated
   using (auth.uid() = 'UID_OWNER') with check (auth.uid() = 'UID_OWNER');
 create function public.cek_order(p_kode text)
-returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb)
+returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text)
 language sql security definer set search_path = public as $$
-  select kode, jenis_joki, sedang_dijoki, misi from orders where orders.kode = upper(p_kode);
+  select kode, jenis_joki, sedang_dijoki, misi, pengerja from orders where orders.kode = upper(p_kode);
 $$;
 grant execute on function public.cek_order(text) to anon;
 */
@@ -157,6 +173,7 @@ function normalisasi(o) {
   return {
     kode: String(o.kode),
     jenis_joki: String(o.jenis_joki ?? ""),
+    pengerja: String(o.pengerja ?? ""),
     sedang_dijoki: Boolean(o.sedang_dijoki),
     misi: (Array.isArray(o.misi) ? o.misi : []).map((m) => ({ teks: String(m?.teks ?? ""), selesai: Boolean(m?.selesai) })),
   };
@@ -237,12 +254,16 @@ function kartu(o) {
       el.dataset.aktif = status.value === "ya";
       simpan(o, { sedang_dijoki: status.value === "ya" });
     };
-    el.append(jenis, status);
+    const siapa = buat("select", { ariaLabel: "Dikerjakan oleh" },
+      new Option("Dikerjakan oleh: belum dipilih", ""), ...PENGERJA.map((n) => new Option("Dikerjakan oleh: " + n, n)));
+    siapa.value = o.pengerja;
+    siapa.onchange = () => simpan(o, { pengerja: siapa.value });
+    el.append(jenis, status, siapa);
   } else {
     if (o.jenis_joki) el.append(buat("p", {}, buat("strong", { textContent: o.jenis_joki })));
     el.append(buat("p", {
       className: o.sedang_dijoki ? "dijoki" : "bebas",
-      textContent: o.sedang_dijoki ? "Sedang dijoki, jangan login dulu" : "Tidak sedang dijoki",
+      textContent: o.sedang_dijoki ? "Sedang dijoki" + (o.pengerja ? " oleh " + o.pengerja : "") + ", jangan login dulu" : "Tidak sedang dijoki",
     }));
     el.append(buat("div", { className: "larangan" },
       buat("strong", { textContent: "⛔ LARANGAN KERAS" }),
