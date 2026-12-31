@@ -77,6 +77,10 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 #buyer{border-top:4px solid var(--emas)}
 button:not(.x,#owner-trigger,#hapus-ya){background:linear-gradient(180deg,#1f7cf0,#0a4fc0);box-shadow:0 4px 14px rgba(20,110,240,.3)}
 h1{letter-spacing:.04em}
+.awalan{align-self:center}
+.kotak-cari{display:flex;gap:8px;align-items:center;position:sticky;top:8px;z-index:2;background:var(--card);border-radius:8px;padding-left:10px}
+.kotak-cari #cari{position:static;flex:1}
+.kotak-cari:has(#cari[hidden]){display:none}
 </style>
 </head>
 <body>
@@ -95,10 +99,11 @@ h1{letter-spacing:.04em}
   <section id="dalam" hidden>
     <button id="keluar">Keluar</button> <button id="muatulang">Muat ulang</button>
     <form id="tambah">
-      <input id="baru" aria-label="Kode baru" placeholder="Kode baru (kosong = acak)">
+      <strong class="awalan">BUYER</strong>
+      <input id="baru" aria-label="Nomor buyer" placeholder="Nomor" inputmode="numeric" pattern="[0-9]+" title="Isi angka saja" required>
       <button>Tambah order</button>
     </form>
-    <input id="cari" type="search" aria-label="Cari order" placeholder="Cari kode, game, atau jenis joki" hidden>
+    <div class="kotak-cari"><strong>BUYER</strong><input id="cari" type="search" aria-label="Cari order" placeholder="Cari nomor, game, joki" hidden></div>
     <p id="jumlah" role="status"></p>
     <div id="daftar"></div>
   </section>
@@ -184,13 +189,6 @@ function normalisasi(o) {
     sedang_dijoki: Boolean(o.sedang_dijoki),
     misi: (Array.isArray(o.misi) ? o.misi : []).map((m) => ({ teks: String(m?.teks ?? ""), selesai: Boolean(m?.selesai) })),
   };
-}
-
-function kodeAcak() {
-  let angka;
-  try { angka = crypto.getRandomValues(new Uint32Array(2)); }
-  catch { angka = [Math.random() * 1e9, Math.random() * 1e9].map(Math.floor); }
-  return ("JK-" + Array.from(angka, (n) => n.toString(36)).join("").slice(0, 8)).toUpperCase();
 }
 
 async function ambil() {
@@ -341,7 +339,8 @@ function kartu(o) {
 }
 
 function saring() {
-  const kata = $("cari").value.trim().toLowerCase();
+  const ketik = $("cari").value.trim().toLowerCase();
+  const kata = /^[0-9]+$/.test(ketik) ? "buyer" + ketik : ketik; // angka saja = nomor buyer
   const kartuSemua = [...$("daftar").children];
   let cocok = 0;
   for (const el of kartuSemua) {
@@ -445,7 +444,7 @@ function keluarSesiBatal() {
 $("tambah").onsubmit = async (e) => {
   e.preventDefault();
   const form = e.target, snapshot = peran;
-  const order = normalisasi({ kode: $("baru").value.trim().toUpperCase() || kodeAcak() });
+  const order = normalisasi({ kode: "BUYER" + $("baru").value.trim() });
   if (db) {
     try {
       const { error } = await db.from("orders").insert(order);
