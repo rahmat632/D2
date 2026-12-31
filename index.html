@@ -98,7 +98,7 @@ h1{letter-spacing:.04em}
       <input id="baru" aria-label="Kode baru" placeholder="Kode baru (kosong = acak)">
       <button>Tambah order</button>
     </form>
-    <input id="cari" type="search" aria-label="Cari order" placeholder="Cari kode atau jenis joki" hidden>
+    <input id="cari" type="search" aria-label="Cari order" placeholder="Cari kode, game, atau jenis joki" hidden>
     <p id="jumlah" role="status"></p>
     <div id="daftar"></div>
   </section>
@@ -128,6 +128,11 @@ const SUPABASE_KEY = "sb_publishable_JZf8nY3ewRaxd3hs08Mdug_fKDmy6tl"; // publis
 const OWNER_EMAIL = "rahmatsaputra4800@gmail.com";
 const WA_NOMOR = "6282319214872"; // format 62, tanpa 0 di depan
 const PENGERJA = ["Mimin", "Worker 1", "Worker 2", "Worker 3", "Worker 4", "Worker 5"];
+const GAME = {
+  "The Spike": ["Triple S Raul", "Cundy Crush Tsc", "Rawat akun", "Turnamen Arena", "V point", "Up Rank", "Nguli Coin", "Snow Raid", "Blue Flame", "Achievement", "Title Grinding", "Chapter Story", "Liga"],
+  "Catur": ["Joki Rating", "Puzzle"],
+  "Roblox": ["Level", "Farming", "Item/Quest"],
+};
 const DEMO_PASSWORD = "Dopamin02"; // hanya mode contoh. Password Supabase HARUS beda
 
 /* === SQL SUPABASE (jalankan di SQL Editor, ganti UID_OWNER) ===
@@ -139,16 +144,17 @@ create table public.orders (
   jenis_joki text default '',
   sedang_dijoki boolean default false,
   misi jsonb default '[]'::jsonb,
-  pengerja text default ''
+  pengerja text default '',
+  game text default ''
 );
 alter table public.orders enable row level security;
 grant select, insert, update, delete on public.orders to authenticated;
 create policy "hanya owner" on public.orders for all to authenticated
   using (auth.uid() = 'UID_OWNER') with check (auth.uid() = 'UID_OWNER');
 create function public.cek_order(p_kode text)
-returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text)
+returns table (kode text, jenis_joki text, sedang_dijoki boolean, misi jsonb, pengerja text, game text)
 language sql security definer set search_path = public as $$
-  select kode, jenis_joki, sedang_dijoki, misi, pengerja from orders where orders.kode = upper(p_kode);
+  select kode, jenis_joki, sedang_dijoki, misi, pengerja, game from orders where orders.kode = upper(p_kode);
 $$;
 grant execute on function public.cek_order(text) to anon;
 */
@@ -157,7 +163,7 @@ const db = (SUPABASE_URL && SUPABASE_KEY && typeof supabase !== "undefined")
   ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 const sesiBersih = db ? db.auth.signOut().catch(console.error) : Promise.resolve();
 const $ = (id) => document.getElementById(id);
-const contoh = [{ kode: "BUYER2", jenis_joki: "Rank", sedang_dijoki: true,
+const contoh = [{ kode: "BUYER2", game: "The Spike", jenis_joki: "Up Rank", sedang_dijoki: true,
   misi: [{ teks: "Login akun", selesai: true }, { teks: "Push rank", selesai: false }] }];
 let peran = null, kodeBuyer = "", antrean = Promise.resolve();
 
@@ -174,6 +180,7 @@ function normalisasi(o) {
     kode: String(o.kode),
     jenis_joki: String(o.jenis_joki ?? ""),
     pengerja: String(o.pengerja ?? ""),
+    game: String(o.game ?? ""),
     sedang_dijoki: Boolean(o.sedang_dijoki),
     misi: (Array.isArray(o.misi) ? o.misi : []).map((m) => ({ teks: String(m?.teks ?? ""), selesai: Boolean(m?.selesai) })),
   };
@@ -245,7 +252,27 @@ function kartu(o) {
       $("hapus-order").showModal();
     };
     el.append(x);
-    const jenis = buat("input", { value: o.jenis_joki, placeholder: "Jenis joki (mis. Rank, Event, dll)", ariaLabel: "Jenis joki" });
+    const game = buat("select", { ariaLabel: "Game" },
+      new Option("Pilih game", ""), ...Object.keys(GAME).map((g) => new Option(g, g)));
+    game.value = o.game;
+    const daftarJenis = GAME[o.game] ?? [];
+    const lain = o.jenis_joki !== "" && !daftarJenis.includes(o.jenis_joki);
+    const pilihJenis = buat("select", { ariaLabel: "Pilih jenis joki", hidden: !o.game },
+      new Option("Pilih jenis joki", ""), ...daftarJenis.map((j) => new Option(j, j)), new Option("Lainnya", "__lain"));
+    pilihJenis.value = lain ? "__lain" : o.jenis_joki;
+    const jenis = buat("input", { value: o.jenis_joki, hidden: !lain, placeholder: "Tulis jenis joki", ariaLabel: "Jenis joki" });
+    for (const x of [game, pilihJenis, jenis]) x.dataset.cari = "";
+    game.onchange = () => {
+      // jenis dari daftar game lain dikosongkan, ketikan sendiri tetap disimpan
+      const punyaGameLain = Object.values(GAME).some((d) => d.includes(o.jenis_joki)) && !(GAME[game.value] ?? []).includes(o.jenis_joki);
+      simpan(o, { game: game.value, ...(punyaGameLain && { jenis_joki: "" }) }, true);
+    };
+    pilihJenis.onchange = () => {
+      jenis.hidden = pilihJenis.value !== "__lain";
+      if (!jenis.hidden) { jenis.value = ""; jenis.focus(); return; }
+      jenis.value = pilihJenis.value;
+      simpan(o, { jenis_joki: pilihJenis.value });
+    };
     jenis.onchange = () => simpan(o, { jenis_joki: jenis.value.trim() });
     const status = buat("select", { ariaLabel: "Status joki" },
       new Option("Sedang dijoki", "ya"), new Option("Tidak sedang dijoki", "tidak"));
@@ -258,9 +285,10 @@ function kartu(o) {
       new Option("Dikerjakan oleh: belum dipilih", ""), ...PENGERJA.map((n) => new Option("Dikerjakan oleh: " + n, n)));
     siapa.value = o.pengerja;
     siapa.onchange = () => simpan(o, { pengerja: siapa.value });
-    el.append(jenis, status, siapa);
+    el.append(game, pilihJenis, jenis, status, siapa);
   } else {
-    if (o.jenis_joki) el.append(buat("p", {}, buat("strong", { textContent: o.jenis_joki })));
+    const judulJoki = [o.game, o.jenis_joki].filter(Boolean).join(" · ");
+    if (judulJoki) el.append(buat("p", {}, buat("strong", { textContent: judulJoki })));
     el.append(buat("p", {
       className: o.sedang_dijoki ? "dijoki" : "bebas",
       textContent: o.sedang_dijoki ? "Sedang dijoki" + (o.pengerja ? " oleh " + o.pengerja : "") + ", jangan login dulu" : "Tidak sedang dijoki",
@@ -318,7 +346,7 @@ function saring() {
   let cocok = 0;
   for (const el of kartuSemua) {
     // dibaca dari isi kartu, jadi ikut berubah saat jenis joki diedit
-    const isi = el.dataset.kode + " " + (el.querySelector('[aria-label="Jenis joki"]')?.value ?? "");
+    const isi = el.dataset.kode + " " + Array.from(el.querySelectorAll("[data-cari]"), (x) => x.value).join(" ");
     el.hidden = !isi.toLowerCase().includes(kata);
     if (!el.hidden) cocok++;
   }
