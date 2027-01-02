@@ -84,6 +84,9 @@ h1{letter-spacing:.04em}
 .kartu textarea{width:100%;margin-top:8px;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);resize:vertical}
 .titipan{border-left:4px solid var(--emas);padding:6px 12px;margin-top:12px;overflow-wrap:anywhere}
 #lagi{width:100%;margin-top:12px}
+#bos{margin:12px 0;border:1px solid var(--emas);border-radius:12px;padding:12px}
+#bos summary{cursor:pointer;font-weight:700}
+.worker{display:flex;flex-direction:column;gap:8px;border-top-color:var(--emas)!important}
 </style>
 </head>
 <body>
@@ -101,6 +104,16 @@ h1{letter-spacing:.04em}
   </section>
   <section id="dalam" hidden>
     <button id="keluar">Keluar</button> <button id="muatulang">Muat ulang</button>
+    <details id="bos" hidden>
+      <summary>Data Worker (khusus bos)</summary>
+      <form id="tambah-worker">
+        <input id="w-nama" aria-label="Nama panggilan worker" placeholder="Nama panggilan" required>
+        <input id="w-email" type="email" aria-label="Email worker" placeholder="Email worker">
+        <input id="w-catatan" aria-label="Catatan worker" placeholder="Catatan">
+        <button>Tambah worker</button>
+      </form>
+      <div id="daftar-worker"></div>
+    </details>
     <form id="tambah">
       <strong class="awalan">BUYER</strong>
       <input id="baru" aria-label="Nomor buyer" placeholder="Nomor?" inputmode="numeric" pattern="[0-9]+" title="Isi angka saja" required>
@@ -150,6 +163,7 @@ const GAME = {
   "Catur": ["Joki Rating", "Puzzle"],
   "Roblox": ["Level", "Farming", "Item/Quest"],
 };
+const BOS_EMAIL = "bos@example.com"; // akun khusus, password harus beda dari owner
 const DEMO_PASSWORD = "Dopamin02"; // hanya mode contoh. Password Supabase HARUS beda
 
 /* === SQL SUPABASE (jalankan di SQL Editor, ganti UID_OWNER) ===
@@ -188,6 +202,7 @@ const contoh = [{ id: 1, urutan: 1, kode: "BUYER2", game: "The Spike", jenis_jok
   misi: [{ teks: "Login akun", selesai: true }, { teks: "Push rank", selesai: false }] }].map(normalisasi);
 const PER_MUAT = 5;
 let batas = PER_MUAT, total = 0, urutanMuat = 0, jeda;
+let bos = false;
 let peran = null, kodeBuyer = "", antrean = Promise.resolve();
 
 const pesan = (teks) => { $("pesan").textContent = teks; };
@@ -417,6 +432,10 @@ async function tampil() {
 async function keluar() {
   const dulu = peran;
   peran = null;
+  bos = false;
+  $("bos").hidden = true;
+  $("bos").open = false;
+  $("daftar-worker").replaceChildren();
   kodeBuyer = "";
   batas = PER_MUAT;
   total = 0;
@@ -461,9 +480,13 @@ $("owner").onsubmit = async (e) => {
   if (db) {
     try {
       await sesiBersih;
-      const { error } = await db.auth.signInWithPassword({ email: OWNER_EMAIL, password });
-      if (error && error.code !== "invalid_credentials") throw error;
-      cocok = !error;
+      for (const email of [OWNER_EMAIL, BOS_EMAIL]) {
+        const { error } = await db.auth.signInWithPassword({ email, password });
+        if (error && error.code !== "invalid_credentials") throw error;
+        cocok = !error;
+        bos = cocok && email === BOS_EMAIL;
+        if (cocok) break;
+      }
     } catch (err) {
       console.error(err);
       $("salah").textContent = "Gagal masuk. Cek koneksi atau pengaturan.";
@@ -476,6 +499,8 @@ $("owner").onsubmit = async (e) => {
   $("login-owner").close();
   peran = "owner";
   pesan("");
+  $("bos").hidden = !bos;
+  if (bos) tampilWorker();
   tampil();
 };
 
@@ -565,6 +590,44 @@ $("lagi").onclick = async () => {
   await tampil();
   $("lagi").disabled = false;
 };
+async function tampilWorker() {
+  const { data, error } = await db.from("data_worker").select("*").order("nama");
+  if (!bos) return;
+  if (error) return pesan("Gagal memuat data worker.");
+  $("daftar-worker").replaceChildren(...data.map(kartuWorker));
+}
+
+function kartuWorker(w) {
+  const isian = [["nama", "Nama panggilan"], ["email", "Email worker"], ["catatan", "Catatan"]]
+    .map(([kolom, label]) => buat("input", { value: w[kolom] ?? "", placeholder: label, ariaLabel: label }));
+  const simpanW = buat("button", { type: "button", textContent: "Simpan" });
+  simpanW.onclick = async () => {
+    const [nama, email, catatan] = isian.map((i) => i.value.trim());
+    if (!nama) return pesan("Nama tidak boleh kosong.");
+    const { data, error } = await db.from("data_worker").update({ nama, email, catatan }).eq("id", w.id).select("id");
+    pesan(error || !data.length ? "Gagal menyimpan." : nama + " tersimpan");
+  };
+  const hapusW = buat("button", { type: "button", textContent: "Hapus" });
+  hapusW.onclick = async () => {
+    if (!confirm("Yakin mau hapus data " + w.nama + "?")) return;
+    const { data, error } = await db.from("data_worker").delete().eq("id", w.id).select("id");
+    if (error || !data.length) return pesan("Gagal menghapus.");
+    await tampilWorker();
+    pesan(w.nama + " dihapus");
+  };
+  return buat("div", { className: "kartu worker" }, ...isian, simpanW, hapusW);
+}
+
+$("tambah-worker").onsubmit = async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const { error } = await db.from("data_worker").insert({ nama: $("w-nama").value.trim(), email: $("w-email").value.trim(), catatan: $("w-catatan").value.trim() });
+  if (error) return pesan("Gagal menambah worker.");
+  form.reset();
+  await tampilWorker();
+  pesan("Worker ditambahkan");
+};
+
 $("keluar").onclick = keluar;
 $("muatulang").onclick = tampil;
 if (!db) pesan("Contoh kode: BUYER2");
