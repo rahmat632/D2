@@ -87,6 +87,9 @@ h1{letter-spacing:.04em}
 #bos{margin:12px 0;border:1px solid var(--emas);border-radius:12px;padding:12px}
 #bos summary{cursor:pointer;font-weight:700}
 .worker{display:flex;flex-direction:column;gap:8px;border-top-color:var(--emas)!important}
+#r-total{margin:12px 0}
+#r-lagi{width:100%;margin-top:12px}
+.lunas{opacity:.65}
 </style>
 </head>
 <body>
@@ -105,14 +108,18 @@ h1{letter-spacing:.04em}
   <section id="dalam" hidden>
     <button id="keluar">Keluar</button> <button id="muatulang">Muat ulang</button>
     <details id="bos" hidden>
-      <summary>Data Worker (khusus bos)</summary>
-      <form id="tambah-worker">
-        <input id="w-nama" aria-label="Nama panggilan worker" placeholder="Nama panggilan" required>
-        <input id="w-email" type="email" aria-label="Email worker" placeholder="Email worker">
-        <input id="w-catatan" aria-label="Catatan worker" placeholder="Catatan">
-        <button>Tambah worker</button>
+      <summary>Rekap Bos</summary>
+      <form id="tambah-rekap">
+        <select id="r-worker" aria-label="Worker" required></select>
+        <select id="r-order" aria-label="Buyer" required></select>
+        <input id="r-email" type="email" aria-label="Email buyer" placeholder="Email buyer">
+        <input id="r-harga" inputmode="numeric" aria-label="Harga" placeholder="Harga, mis. 100000" required>
+        <div id="r-hitung"></div>
+        <button>Simpan rekap</button>
       </form>
-      <div id="daftar-worker"></div>
+      <div id="r-total"></div>
+      <div id="r-daftar"></div>
+      <button type="button" id="r-lagi" hidden>Muat rekap lainnya</button>
     </details>
     <form id="tambah">
       <strong class="awalan">BUYER</strong>
@@ -435,7 +442,13 @@ async function keluar() {
   bos = false;
   $("bos").hidden = true;
   $("bos").open = false;
-  $("daftar-worker").replaceChildren();
+  rekap = [];
+  rBatas = 5;
+  $("r-daftar").replaceChildren();
+  $("r-total").replaceChildren();
+  $("r-order").replaceChildren();
+  $("tambah-rekap").reset();
+  $("r-hitung").textContent = "";
   kodeBuyer = "";
   batas = PER_MUAT;
   total = 0;
@@ -500,7 +513,7 @@ $("owner").onsubmit = async (e) => {
   peran = "owner";
   pesan("");
   $("bos").hidden = !bos;
-  if (bos) tampilWorker();
+  if (bos) tampilRekap();
   tampil();
 };
 
@@ -590,42 +603,108 @@ $("lagi").onclick = async () => {
   await tampil();
   $("lagi").disabled = false;
 };
-async function tampilWorker() {
-  const { data, error } = await db.from("data_worker").select("*").order("nama");
-  if (!bos) return;
-  if (error) return pesan("Gagal memuat data worker.");
-  $("daftar-worker").replaceChildren(...data.map(kartuWorker));
+const rupiah = (n) => "Rp" + Number(n).toLocaleString("id-ID");
+function bagi(harga) {
+  const worker = Math.round(harga * 0.6), kas = Math.round(harga * 0.05);
+  return { worker, kas, owner: harga - worker - kas };
+}
+const teksBagi = (harga) => {
+  const b = bagi(harga);
+  return `Worker 60%: ${rupiah(b.worker)} · Kas 5%: ${rupiah(b.kas)} · Owner 35%: ${rupiah(b.owner)}`;
+};
+let rekap = [], rBatas = 5;
+
+// ambil semua baris, 1000 per panggilan, supaya total tidak terpotong
+async function semua(tabel, kolom) {
+  const hasil = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await db.from(tabel).select(kolom).order("id", { ascending: false }).range(i, i + 999);
+    if (error) throw error;
+    hasil.push(...data);
+    if (data.length < 1000) return hasil;
+  }
 }
 
-function kartuWorker(w) {
-  const isian = [["nama", "Nama panggilan"], ["email", "Email worker"], ["catatan", "Catatan"]]
-    .map(([kolom, label]) => buat("input", { value: w[kolom] ?? "", placeholder: label, ariaLabel: label }));
-  const simpanW = buat("button", { type: "button", textContent: "Simpan" });
-  simpanW.onclick = async () => {
-    const [nama, email, catatan] = isian.map((i) => i.value.trim());
-    if (!nama) return pesan("Nama tidak boleh kosong.");
-    const { data, error } = await db.from("data_worker").update({ nama, email, catatan }).eq("id", w.id).select("id");
-    pesan(error || !data.length ? "Gagal menyimpan." : nama + " tersimpan");
+async function tampilRekap() {
+  try {
+    const [orders, data] = await Promise.all([semua("orders", "id,kode,urutan"), semua("rekap", "*")]);
+    if (!bos) return;
+    rekap = data;
+    const dipilih = $("r-order").value;
+    $("r-order").replaceChildren(new Option("Pilih buyer", ""), ...orders.map((o) =>
+      new Option(o.kode + " · order ke-" + o.urutan, o.kode + "|" + o.urutan)));
+    $("r-order").value = dipilih;
+    gambarRekap();
+  } catch (err) {
+    console.error(err);
+    if (bos) pesan("Gagal memuat rekap.");
+  }
+}
+
+function gambarRekap() {
+  const utang = {};
+  let kas = 0, owner = 0;
+  for (const r of rekap) {
+    const b = bagi(r.harga);
+    kas += b.kas;
+    owner += b.owner;
+    if (!r.ditransfer) utang[r.worker] = (utang[r.worker] || 0) + b.worker;
+  }
+  const baris = Object.keys(utang).sort().map((w) => buat("div", { textContent: w + ": " + rupiah(utang[w]) }));
+  $("r-total").replaceChildren(
+    buat("strong", { textContent: "Belum ditransfer ke worker" }),
+    ...(baris.length ? baris : [buat("div", { textContent: "Tidak ada" })]),
+    buat("p", { textContent: "Total kas: " + rupiah(kas) + " · Total owner: " + rupiah(owner) }));
+  $("r-daftar").replaceChildren(...rekap.slice(0, rBatas).map(kartuRekap));
+  $("r-lagi").hidden = rekap.length <= rBatas;
+}
+
+function kartuRekap(r) {
+  const cek = buat("input", { type: "checkbox", checked: r.ditransfer });
+  cek.onchange = async () => {
+    const { data, error } = await db.from("rekap").update({ ditransfer: cek.checked }).eq("id", r.id).select("id");
+    if (error || !data.length) { cek.checked = r.ditransfer; return pesan("Gagal menyimpan."); }
+    r.ditransfer = cek.checked;
+    gambarRekap();
   };
-  const hapusW = buat("button", { type: "button", textContent: "Hapus" });
-  hapusW.onclick = async () => {
-    if (!confirm("Yakin mau hapus data " + w.nama + "?")) return;
-    const { data, error } = await db.from("data_worker").delete().eq("id", w.id).select("id");
+  const hapus = buat("button", { type: "button", textContent: "Hapus" });
+  hapus.onclick = async () => {
+    if (!confirm("Yakin mau hapus rekap " + r.kode + "?")) return;
+    const { data, error } = await db.from("rekap").delete().eq("id", r.id).select("id");
     if (error || !data.length) return pesan("Gagal menghapus.");
-    await tampilWorker();
-    pesan(w.nama + " dihapus");
+    await tampilRekap();
   };
-  return buat("div", { className: "kartu worker" }, ...isian, simpanW, hapusW);
+  return buat("div", { className: "kartu worker" + (r.ditransfer ? " lunas" : "") },
+    buat("strong", { textContent: r.worker + " · " + r.kode + " · order ke-" + r.urutan }),
+    buat("small", { textContent: new Date(r.dibuat).toLocaleDateString("id-ID") + (r.email ? " · " + r.email : "") }),
+    buat("div", { textContent: "Harga: " + rupiah(r.harga) }),
+    buat("div", { textContent: teksBagi(r.harga) }),
+    buat("label", {}, cek, " Sudah ditransfer ke worker"),
+    hapus);
 }
 
-$("tambah-worker").onsubmit = async (e) => {
+$("r-worker").append(new Option("Pilih worker", ""), ...PENGERJA.filter((n) => n !== "Mimin").map((n) => new Option(n, n)));
+$("r-harga").oninput = () => {
+  hanyaAngka($("r-harga"));
+  $("r-hitung").textContent = $("r-harga").value ? teksBagi(Number($("r-harga").value)) : "";
+};
+$("r-lagi").onclick = () => { rBatas += 5; gambarRekap(); };
+$("bos").ontoggle = () => { if (bos && $("bos").open) tampilRekap(); };
+
+$("tambah-rekap").onsubmit = async (e) => {
   e.preventDefault();
-  const form = e.target;
-  const { error } = await db.from("data_worker").insert({ nama: $("w-nama").value.trim(), email: $("w-email").value.trim(), catatan: $("w-catatan").value.trim() });
-  if (error) return pesan("Gagal menambah worker.");
+  const form = e.target, tombol = form.querySelector("button");
+  const [kode, urutan] = $("r-order").value.split("|");
+  const harga = Number($("r-harga").value);
+  if (!harga) return pesan("Isi harganya dulu.");
+  tombol.disabled = true;
+  const { error } = await db.from("rekap").insert({ worker: $("r-worker").value, kode, urutan: Number(urutan), email: $("r-email").value.trim(), harga });
+  tombol.disabled = false;
+  if (error) return pesan("Gagal menyimpan rekap.");
   form.reset();
-  await tampilWorker();
-  pesan("Worker ditambahkan");
+  $("r-hitung").textContent = "";
+  await tampilRekap();
+  pesan("Rekap tersimpan");
 };
 
 $("keluar").onclick = keluar;
