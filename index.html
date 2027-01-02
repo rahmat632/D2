@@ -90,6 +90,10 @@ h1{letter-spacing:.04em}
 #r-total{margin:12px 0}
 #r-lagi{width:100%;margin-top:12px}
 .lunas{opacity:.65}
+#tambah-rekap{flex-direction:column}
+#tambah-rekap>input,#tambah-rekap>select{flex:none;width:100%;padding:14px}
+.r-buyer{display:flex;gap:8px;align-items:center}
+.r-buyer input{padding:14px}
 </style>
 </head>
 <body>
@@ -111,7 +115,7 @@ h1{letter-spacing:.04em}
       <summary>Rekap Bos</summary>
       <form id="tambah-rekap">
         <select id="r-worker" aria-label="Worker" required></select>
-        <select id="r-order" aria-label="Buyer" required></select>
+        <div class="r-buyer"><strong>BUYER-</strong><input id="r-nomor" inputmode="numeric" aria-label="Nomor buyer" placeholder="?" required></div>
         <input id="r-email" type="email" aria-label="Email buyer" placeholder="Email buyer">
         <input id="r-harga" inputmode="numeric" aria-label="Harga" placeholder="Harga, mis. 100000" required>
         <div id="r-hitung"></div>
@@ -446,7 +450,6 @@ async function keluar() {
   rBatas = 5;
   $("r-daftar").replaceChildren();
   $("r-total").replaceChildren();
-  $("r-order").replaceChildren();
   $("tambah-rekap").reset();
   $("r-hitung").textContent = "";
   kodeBuyer = "";
@@ -627,13 +630,9 @@ async function semua(tabel, kolom) {
 
 async function tampilRekap() {
   try {
-    const [orders, data] = await Promise.all([semua("orders", "id,kode,urutan"), semua("rekap", "*")]);
+    const data = await semua("rekap", "*");
     if (!bos) return;
     rekap = data;
-    const dipilih = $("r-order").value;
-    $("r-order").replaceChildren(new Option("Pilih buyer", ""), ...orders.map((o) =>
-      new Option(o.kode + " · order ke-" + o.urutan, o.kode + "|" + o.urutan)));
-    $("r-order").value = dipilih;
     gambarRekap();
   } catch (err) {
     console.error(err);
@@ -688,17 +687,25 @@ $("r-harga").oninput = () => {
   hanyaAngka($("r-harga"));
   $("r-hitung").textContent = $("r-harga").value ? teksBagi(Number($("r-harga").value)) : "";
 };
+$("r-nomor").oninput = () => hanyaAngka($("r-nomor"));
 $("r-lagi").onclick = () => { rBatas += 5; gambarRekap(); };
 $("bos").ontoggle = () => { if (bos && $("bos").open) tampilRekap(); };
 
 $("tambah-rekap").onsubmit = async (e) => {
   e.preventDefault();
   const form = e.target, tombol = form.querySelector("button");
-  const [kode, urutan] = $("r-order").value.split("|");
+  const kode = "BUYER" + $("r-nomor").value;
   const harga = Number($("r-harga").value);
   if (!harga) return pesan("Isi harganya dulu.");
   tombol.disabled = true;
-  const { error } = await db.from("rekap").insert({ worker: $("r-worker").value, kode, urutan: Number(urutan), email: $("r-email").value.trim(), harga });
+  // rekap dicatat untuk order terbaru milik buyer itu
+  const cari = await db.from("orders").select("urutan").eq("kode", kode);
+  if (cari.error || !cari.data.length) {
+    tombol.disabled = false;
+    return pesan(cari.error ? "Gagal memeriksa buyer." : kode + " belum ada di daftar order.");
+  }
+  const urutan = Math.max(...cari.data.map((o) => o.urutan));
+  const { error } = await db.from("rekap").insert({ worker: $("r-worker").value, kode, urutan, email: $("r-email").value.trim(), harga });
   tombol.disabled = false;
   if (error) return pesan("Gagal menyimpan rekap.");
   form.reset();
