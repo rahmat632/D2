@@ -178,9 +178,7 @@ const BOS_EMAIL = "simura303@gmail.com"; // akun khusus, password harus beda dar
 const DEMO_PASSWORD = "Dopamin02"; // hanya mode contoh. Password Supabase HARUS beda
 
 /* === SQL SUPABASE (jalankan di SQL Editor, ganti UID_OWNER) ===
--- PERHATIAN: dua baris drop menghapus data contoh lama
-drop function if exists public.cek_order(text);
-drop table if exists public.orders;
+-- Hanya untuk database yang masih kosong
 create table public.orders (
   id bigint generated always as identity primary key,
   kode text not null,
@@ -420,6 +418,16 @@ function saring() {
 
 async function tampil() {
   if (!peran) return;
+  if (bos) {
+    $("masuk").hidden = true;
+    $("dalam").hidden = false;
+    for (const id of ["tambah", "cari", "lagi"]) $(id).hidden = true;
+    $("jumlah").textContent = "";
+    $("daftar").replaceChildren();
+    $("bos").hidden = false;
+    $("bos").open = true;
+    return tampilRekap();
+  }
   const snapshot = peran, kode = kodeBuyer, nomor = ++urutanMuat;
   try {
     const data = await ambil();
@@ -516,7 +524,6 @@ $("owner").onsubmit = async (e) => {
   peran = "owner";
   pesan("");
   $("bos").hidden = !bos;
-  if (bos) tampilRekap();
   tampil();
 };
 
@@ -674,7 +681,7 @@ function kartuRekap(r) {
     await tampilRekap();
   };
   return buat("div", { className: "kartu worker" + (r.ditransfer ? " lunas" : "") },
-    buat("strong", { textContent: r.worker + " · " + r.kode + " · order ke-" + r.urutan }),
+    buat("strong", { textContent: r.worker + " · " + r.kode }),
     buat("small", { textContent: new Date(r.dibuat).toLocaleDateString("id-ID") + (r.email ? " · " + r.email : "") }),
     buat("div", { textContent: "Harga: " + rupiah(r.harga) }),
     buat("div", { textContent: teksBagi(r.harga) }),
@@ -698,14 +705,7 @@ $("tambah-rekap").onsubmit = async (e) => {
   const harga = Number($("r-harga").value);
   if (!harga) return pesan("Isi harganya dulu.");
   tombol.disabled = true;
-  // rekap dicatat untuk order terbaru milik buyer itu
-  const cari = await db.from("orders").select("urutan").eq("kode", kode);
-  if (cari.error || !cari.data.length) {
-    tombol.disabled = false;
-    return pesan(cari.error ? "Gagal memeriksa buyer." : kode + " belum ada di daftar order.");
-  }
-  const urutan = Math.max(...cari.data.map((o) => o.urutan));
-  const { error } = await db.from("rekap").insert({ worker: $("r-worker").value, kode, urutan, email: $("r-email").value.trim(), harga });
+  const { error } = await db.from("rekap").insert({ worker: $("r-worker").value, kode, email: $("r-email").value.trim(), harga });
   tombol.disabled = false;
   if (error) return pesan("Gagal menyimpan rekap.");
   form.reset();
